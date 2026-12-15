@@ -21,8 +21,6 @@ import (
 	"github.com/openimsdk/open-im-server/v3/pkg/notification/common_user"
 	"github.com/openimsdk/open-im-server/v3/pkg/rpcli"
 
-	"github.com/openimsdk/tools/mq/memamq"
-
 	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/config"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/convert"
@@ -50,7 +48,6 @@ type friendServer struct {
 	RegisterCenter     discovery.Conn
 	config             *Config
 	webhookClient      *webhook.Client
-	queue              *memamq.MemoryQueue
 	userClient         *rpcli.UserClient
 }
 
@@ -127,7 +124,6 @@ func Start(ctx context.Context, config *Config, client discovery.SvcDiscoveryReg
 		RegisterCenter:     client,
 		config:             config,
 		webhookClient:      webhook.NewWebhookClient(config.WebhooksConfig.URL),
-		queue:              memamq.NewMemoryQueue(16, 1024*1024),
 		userClient:         userClient,
 	})
 	return nil
