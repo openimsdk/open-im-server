@@ -383,7 +383,7 @@ func (s *userServer) ProcessUserCommandAdd(ctx context.Context, req *pbuser.Proc
 	}
 	var ex string
 	if req.Ex != nil {
-		value = req.Ex.Value
+		ex = req.Ex.Value
 	}
 	// Assuming you have a method in s.storage to add a user command
 	err = s.db.AddUserCommand(ctx, req.UserID, req.Type, req.Uuid, value, ex)
