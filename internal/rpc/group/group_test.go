@@ -4,19 +4,26 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
-	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
-	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/controller"
-	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/model"
-	"github.com/openimsdk/open-im-server/v3/pkg/common/webhook"
-	"github.com/openimsdk/open-im-server/v3/pkg/rpcli"
+	"github.com/openimsdk/protocol/constant"
 	pbconv "github.com/openimsdk/protocol/conversation"
 	pbgroup "github.com/openimsdk/protocol/group"
+	"github.com/openimsdk/protocol/msg"
 	"github.com/openimsdk/protocol/sdkws"
 	"github.com/openimsdk/protocol/wrapperspb"
 	"github.com/openimsdk/tools/mcontext"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/grpc"
+
+	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/config"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/controller"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/model"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/webhook"
+	"github.com/openimsdk/open-im-server/v3/pkg/notification"
+	"github.com/openimsdk/open-im-server/v3/pkg/notification/common_user"
+	"github.com/openimsdk/open-im-server/v3/pkg/rpcli"
 )
 
 type mockGroupDB struct {
@@ -36,7 +43,7 @@ func (m *mockGroupDB) TakeGroupOwner(ctx context.Context, groupID string) (*mode
 }
 
 func (m *mockGroupDB) TakeGroupMember(ctx context.Context, groupID string, userID string) (*model.GroupMember, error) {
-	return &model.GroupMember{GroupID: groupID, UserID: userID, Nickname: userID, FaceURL: "http://example.com/face.png", RoleLevel: 100}, nil
+	return &model.GroupMember{GroupID: groupID, UserID: userID, Nickname: userID, FaceURL: "http://example.com/face.png", RoleLevel: constant.GroupOwner}, nil
 }
 
 func (m *mockGroupDB) UpdateGroup(ctx context.Context, groupID string, data map[string]any) error {
@@ -59,96 +66,64 @@ func (m *mockConversationRpcClient) SetConversations(ctx context.Context, in *pb
 	return &pbconv.SetConversationsResp{}, nil
 }
 
-func TestSetGroupInfo_SetConversationsError(t *testing.T) {
-	expectedErr := errors.New("rpc conversation unavailable")
-	mockConvRpc := &mockConversationRpcClient{
-		setConversationsFunc: func(ctx context.Context, in *pbconv.SetConversationsReq, opts ...grpc.CallOption) (*pbconv.SetConversationsResp, error) {
-			return nil, expectedErr
-		},
+func TestSetGroupInfoAnnouncement(t *testing.T) {
+	for _, method := range []string{"SetGroupInfo", "SetGroupInfoEx"} {
+		t.Run(method, func(t *testing.T) {
+			ctx := mcontext.WithOpUserIDContext(context.Background(), "alice")
+			failure := errors.New("conversation unavailable")
+			calls := 0
+			client := &mockConversationRpcClient{setConversationsFunc: func(ctx context.Context, in *pbconv.SetConversationsReq, opts ...grpc.CallOption) (*pbconv.SetConversationsResp, error) {
+				calls++
+				assert.True(t, authverify.IsTempAdmin(ctx))
+				assert.Equal(t, "alice", mcontext.GetOpUserID(ctx))
+				assert.Equal(t, []string{"alice", "bob"}, in.UserIDs)
+				assert.Equal(t, "sg_group", in.Conversation.ConversationID)
+				assert.EqualValues(t, constant.GroupNotification, in.Conversation.GroupAtType.Value)
+				if calls == 1 {
+					return nil, failure
+				}
+				return &pbconv.SetConversationsResp{}, nil
+			}}
+			db := &mockGroupDB{}
+			sent := make(chan int32, 4)
+			sender := &NotificationSender{db: db, getUsersInfo: func(ctx context.Context, ids []string) ([]common_user.CommonUser, error) {
+				assert.False(t, authverify.IsTempAdmin(ctx))
+				return []common_user.CommonUser{&sdkws.UserInfo{UserID: ids[0]}}, nil
+			}, NotificationSender: notification.NewNotificationSender(&config.Notification{}, notification.WithLocalSendMsg(func(ctx context.Context, req *msg.SendMsgReq) (*msg.SendMsgResp, error) {
+				sent <- req.MsgData.ContentType
+				return &msg.SendMsgResp{}, nil
+			}))}
+			gs := &groupServer{db: db, notification: sender, conversationClient: &rpcli.ConversationClient{ConversationClient: client}, adminUserIDs: []string{"imAdmin"}, config: &Config{}, webhookClient: webhook.NewWebhookClient("")}
+			update := func(name, text string) error {
+				if method == "SetGroupInfo" {
+					_, err := gs.SetGroupInfo(ctx, &pbgroup.SetGroupInfoReq{GroupInfoForSet: &sdkws.GroupInfoForSet{GroupID: "group", GroupName: name, Notification: text}})
+					return err
+				}
+				req := &pbgroup.SetGroupInfoExReq{GroupID: "group", Notification: &wrapperspb.StringValue{Value: text}}
+				if name != "" {
+					req.GroupName = &wrapperspb.StringValue{Value: name}
+				}
+				_, err := gs.SetGroupInfoEx(ctx, req)
+				return err
+			}
+			expect := func(want int32) {
+				t.Helper()
+				select {
+				case got := <-sent:
+					assert.Equal(t, want, got)
+				case <-time.After(2 * time.Second):
+					t.Fatal("notification missing")
+				}
+			}
+			assert.ErrorIs(t, update("new name", "announcement"), failure)
+			expect(constant.GroupInfoSetNameNotification)
+			assert.NoError(t, update("", "announcement"))
+			expect(constant.GroupInfoSetAnnouncementNotification)
+			assert.NoError(t, update("", ""))
+			if method == "SetGroupInfoEx" {
+				expect(constant.GroupInfoSetAnnouncementNotification)
+			}
+			assert.Equal(t, 2, calls)
+		})
 	}
-
-	gs := &groupServer{
-		db:                 &mockGroupDB{},
-		notification:       &NotificationSender{},
-		conversationClient: &rpcli.ConversationClient{ConversationClient: mockConvRpc},
-		adminUserIDs:       []string{"imAdmin"},
-		config:             &Config{},
-		webhookClient:      webhook.NewWebhookClient(""),
-	}
-
-	ctx := authverify.WithTempAdmin(context.Background())
-	ctx = mcontext.WithOpUserIDContext(ctx, "alice")
-
-	req := &pbgroup.SetGroupInfoReq{
-		GroupInfoForSet: &sdkws.GroupInfoForSet{
-			GroupID:      "test_group_1",
-			Notification: "announcement text",
-		},
-	}
-
-	resp, err := gs.SetGroupInfo(ctx, req)
-	assert.Nil(t, resp)
-	assert.ErrorIs(t, err, expectedErr)
-}
-
-func TestSetGroupInfoEx_SetConversationsError(t *testing.T) {
-	expectedErr := errors.New("rpc conversation unavailable")
-	mockConvRpc := &mockConversationRpcClient{
-		setConversationsFunc: func(ctx context.Context, in *pbconv.SetConversationsReq, opts ...grpc.CallOption) (*pbconv.SetConversationsResp, error) {
-			return nil, expectedErr
-		},
-	}
-
-	gs := &groupServer{
-		db:                 &mockGroupDB{},
-		notification:       &NotificationSender{},
-		conversationClient: &rpcli.ConversationClient{ConversationClient: mockConvRpc},
-		adminUserIDs:       []string{"imAdmin"},
-		config:             &Config{},
-		webhookClient:      webhook.NewWebhookClient(""),
-	}
-
-	ctx := authverify.WithTempAdmin(context.Background())
-	ctx = mcontext.WithOpUserIDContext(ctx, "alice")
-
-	req := &pbgroup.SetGroupInfoExReq{
-		GroupID:      "test_group_1",
-		Notification: &wrapperspb.StringValue{Value: "announcement text"},
-	}
-
-	resp, err := gs.SetGroupInfoEx(ctx, req)
-	assert.Nil(t, resp)
-	assert.ErrorIs(t, err, expectedErr)
-}
-
-func TestSetGroupInfo_SetConversationsAdminContext(t *testing.T) {
-	var capturedOpUserID string
-	mockConvRpc := &mockConversationRpcClient{
-		setConversationsFunc: func(ctx context.Context, in *pbconv.SetConversationsReq, opts ...grpc.CallOption) (*pbconv.SetConversationsResp, error) {
-			capturedOpUserID = mcontext.GetOpUserID(ctx)
-			return nil, errors.New("check admin context")
-		},
-	}
-
-	gs := &groupServer{
-		db:                 &mockGroupDB{},
-		notification:       &NotificationSender{},
-		conversationClient: &rpcli.ConversationClient{ConversationClient: mockConvRpc},
-		adminUserIDs:       []string{"imAdmin"},
-		config:             &Config{},
-		webhookClient:      webhook.NewWebhookClient(""),
-	}
-
-	ctx := authverify.WithTempAdmin(context.Background())
-	ctx = mcontext.WithOpUserIDContext(ctx, "alice")
-
-	req := &pbgroup.SetGroupInfoReq{
-		GroupInfoForSet: &sdkws.GroupInfoForSet{
-			GroupID:      "test_group_1",
-			Notification: "announcement text",
-		},
-	}
-
-	_, _ = gs.SetGroupInfo(ctx, req)
-	assert.Equal(t, "imAdmin", capturedOpUserID, "SetConversations must be called with Admin context")
 }
