@@ -3,6 +3,7 @@ package mgo
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -1165,23 +1166,41 @@ func (m *MsgMgo) findBeforeDocSendTime(ctx context.Context, docID string, limit 
 }
 
 func (m *MsgMgo) findBeforeSendTime(ctx context.Context, conversationID string, seq int64) (int64, int64, error) {
-	first := true
-	for i := m.model.GetDocIndex(seq); i >= 0; i-- {
-		limit := int64(-1)
-		if first {
-			first = false
-			limit = m.model.GetLimitForSingleDoc(seq)
+	index := m.model.GetDocIndex(seq)
+	docID := m.model.BuildDocIDByIndex(conversationID, index)
+	msgSeq, sendTime, err := m.findBeforeDocSendTime(ctx, docID, m.model.GetLimitForSingleDoc(seq))
+	if err != nil || sendTime > 0 || index <= 0 {
+		return msgSeq, sendTime, err
+	}
+
+	// Scan only doc_id keys for this conversation. Block numbers are decimal
+	// strings, so sorting doc_id directly would put block 9 after block 10.
+	prefix := conversationID + ":"
+	cursor, err := m.coll.Aggregate(ctx, []bson.M{
+		{"$match": bson.M{"doc_id": bson.M{"$regex": "^" + regexp.QuoteMeta(prefix) + "[0-9]+$"}}},
+		{"$project": bson.M{"_id": 0, "doc_id": 1, "block": bson.M{
+			"$toLong": bson.M{"$substrBytes": bson.A{"$doc_id", len(prefix), -1}},
+		}}},
+		{"$match": bson.M{"block": bson.M{"$lt": index}}},
+		{"$sort": bson.M{"block": -1}},
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	defer cursor.Close(ctx)
+	for cursor.Next(ctx) {
+		var doc struct {
+			ID string `bson:"doc_id"`
 		}
-		docID := m.model.BuildDocIDByIndex(conversationID, i)
-		msgSeq, msgSendTime, err := m.findBeforeDocSendTime(ctx, docID, limit)
-		if err != nil {
+		if err := cursor.Decode(&doc); err != nil {
 			return 0, 0, err
 		}
-		if msgSendTime > 0 {
-			return msgSeq, msgSendTime, nil
+		msgSeq, sendTime, err = m.findBeforeDocSendTime(ctx, doc.ID, -1)
+		if err != nil || sendTime > 0 {
+			return msgSeq, sendTime, err
 		}
 	}
-	return 0, 0, nil
+	return 0, 0, cursor.Err()
 }
 
 func (m *MsgMgo) FindSeqs(ctx context.Context, conversationID string, seqs []int64) ([]*model.MsgInfoModel, error) {
