@@ -181,7 +181,11 @@ func (u *userDatabase) UpdateByMap(ctx context.Context, userID string, args map[
 		if err := u.userDB.UpdateByMap(ctx, userID, args); err != nil {
 			return err
 		}
-		return u.cache.DelUsersInfo(userID).ChainExecDel(ctx)
+		cache := u.cache.DelUsersInfo(userID)
+		if _, ok := args["global_recv_msg_opt"]; ok {
+			cache = cache.DelUsersGlobalRecvMsgOpt(userID)
+		}
+		return cache.ChainExecDel(ctx)
 	})
 }
 
