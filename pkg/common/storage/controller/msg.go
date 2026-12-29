@@ -322,22 +322,22 @@ func (db *commonMsgDatabase) handlerDBMsg(ctx context.Context, cache map[int64][
 		}
 		msg.Msg.Content = string(data)
 	}
-	if quoteMsg.QuoteMessage.Seq <= 0 && quoteMsg.QuoteMessage.ContentType == constant.MsgRevokeNotification {
+	// Without a seq the quoted message is not part of this conversation, for example in a forwarded quote.
+	// Nothing is known about it then, so the quote stays as it was sent.
+	if quoteMsg.QuoteMessage.Seq <= 0 {
 		return
 	}
 	var msgs []*model.MsgInfoModel
 	if v, ok := cache[quoteMsg.QuoteMessage.Seq]; ok {
 		msgs = v
 	} else {
-		if quoteMsg.QuoteMessage.Seq > 0 {
-			ms, err := db.msgDocDatabase.GetMsgBySeqIndexIn1Doc(ctx, userID, db.msgTable.GetDocID(conversationID, quoteMsg.QuoteMessage.Seq), []int64{quoteMsg.QuoteMessage.Seq})
-			if err != nil {
-				log.ZError(ctx, "GetMsgBySeqIndexIn1Doc", err, "conversationID", conversationID, "seq", quoteMsg.QuoteMessage.Seq)
-				return
-			}
-			msgs = ms
-			cache[quoteMsg.QuoteMessage.Seq] = ms
+		ms, err := db.msgDocDatabase.GetMsgBySeqIndexIn1Doc(ctx, userID, db.msgTable.GetDocID(conversationID, quoteMsg.QuoteMessage.Seq), []int64{quoteMsg.QuoteMessage.Seq})
+		if err != nil {
+			log.ZError(ctx, "GetMsgBySeqIndexIn1Doc", err, "conversationID", conversationID, "seq", quoteMsg.QuoteMessage.Seq)
+			return
 		}
+		msgs = ms
+		cache[quoteMsg.QuoteMessage.Seq] = ms
 	}
 	if len(msgs) != 0 && msgs[0].Msg.ContentType != constant.MsgRevokeNotification {
 		return
@@ -877,6 +877,21 @@ func (db *commonMsgDatabase) GetLastMessage(ctx context.Context, conversationIDs
 			}
 			if userMinSeq > minSeq {
 				minSeq = userMinSeq
+			}
+			userMaxSeq, err := db.seqUser.GetUserMaxSeq(ctx, conversationID, userID)
+			if err != nil {
+				return nil, err
+			}
+			if userMaxSeq > 0 && msg.Msg.Seq > userMaxSeq {
+				// The user left the conversation, the last message for them is the one at userMaxSeq.
+				msgs, err := db.msgCache.GetMessageBySeqs(ctx, conversationID, []int64{userMaxSeq})
+				if err != nil {
+					return nil, err
+				}
+				if len(msgs) == 0 || msgs[0] == nil || msgs[0].Msg == nil || msgs[0].Msg.Status == constant.MsgStatusHasDeleted {
+					continue
+				}
+				msg = msgs[0]
 			}
 			if msg.Msg.Seq < minSeq {
 				continue

@@ -22,7 +22,6 @@ import (
 	"github.com/openimsdk/tools/log"
 	"github.com/openimsdk/tools/mcontext"
 	"github.com/openimsdk/tools/utils/datautil"
-	"github.com/openimsdk/tools/utils/jsonutil"
 	"github.com/openimsdk/tools/utils/timeutil"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
@@ -355,12 +354,6 @@ func (c *ConsumerHandler) filterGroupMessageOfflinePush(ctx context.Context, gro
 }
 
 func (c *ConsumerHandler) getOfflinePushInfos(msg *sdkws.MsgData) (title, content string, opts *options.Opts, err error) {
-	type AtTextElem struct {
-		Text       string   `json:"text,omitempty"`
-		AtUserList []string `json:"atUserList,omitempty"`
-		IsAtSelf   bool     `json:"isAtSelf"`
-	}
-
 	opts = &options.Opts{Signal: &options.Signal{ClientMsgID: msg.ClientMsgID}}
 	if msg.OfflinePushInfo != nil {
 		opts.IOSBadgeCount = msg.OfflinePushInfo.IOSBadgeCount
@@ -383,10 +376,9 @@ func (c *ConsumerHandler) getOfflinePushInfos(msg *sdkws.MsgData) (title, conten
 		case constant.Video:
 			fallthrough
 		case constant.File:
-			title = constant.ContentType2PushContent[int64(msg.ContentType)]
+			fallthrough
 		case constant.AtText:
-			ac := AtTextElem{}
-			_ = jsonutil.JsonStringToStruct(string(msg.Content), &ac)
+			title = constant.ContentType2PushContent[int64(msg.ContentType)]
 		case constant.SignalingNotification:
 			title = constant.ContentType2PushContent[constant.SignalMsg]
 		default:

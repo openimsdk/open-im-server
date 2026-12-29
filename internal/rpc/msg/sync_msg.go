@@ -23,10 +23,17 @@ import (
 	"github.com/openimsdk/protocol/constant"
 	"github.com/openimsdk/protocol/msg"
 	"github.com/openimsdk/protocol/sdkws"
+	"github.com/openimsdk/tools/errs"
 	"github.com/openimsdk/tools/log"
 	"github.com/openimsdk/tools/utils/datautil"
 	"github.com/openimsdk/tools/utils/timeutil"
 )
+
+// isUnreadable reports whether the user simply has nothing to read in a conversation. Any other error has to reach
+// the client: after a successful pull it treats the whole range as synced and never asks for it again.
+func isUnreadable(err error) bool {
+	return IsNotFound(err) || errs.ErrRecordNotFound.Is(err) || errs.ErrArgs.Is(err) || errs.ErrNoPermission.Is(err)
+}
 
 func (m *msgServer) PullMessageBySeqs(ctx context.Context, req *sdkws.PullMessageBySeqsReq) (*sdkws.PullMessageBySeqsResp, error) {
 	if err := authverify.CheckAccess(ctx, req.UserID); err != nil {
@@ -40,12 +47,18 @@ func (m *msgServer) PullMessageBySeqs(ctx context.Context, req *sdkws.PullMessag
 			conversation, err := m.ConversationLocalCache.GetConversation(ctx, req.UserID, seq.ConversationID)
 			if err != nil {
 				log.ZError(ctx, "GetConversation error", err, "conversationID", seq.ConversationID)
+				if !isUnreadable(err) {
+					return nil, err
+				}
 				continue
 			}
 			minSeq, maxSeq, msgs, err := m.MsgDatabase.GetMsgBySeqsRange(ctx, req.UserID, seq.ConversationID,
 				seq.Begin, seq.End, seq.Num, conversation.MaxSeq)
 			if err != nil {
 				log.ZWarn(ctx, "GetMsgBySeqsRange error", err, "conversationID", seq.ConversationID, "seq", seq)
+				if !isUnreadable(err) {
+					return nil, err
+				}
 				continue
 			}
 			var isEnd bool
@@ -61,14 +74,21 @@ func (m *msgServer) PullMessageBySeqs(ctx context.Context, req *sdkws.PullMessag
 			}
 			resp.Msgs[seq.ConversationID] = &sdkws.PullMsgs{Msgs: msgs, IsEnd: isEnd}
 		} else {
+			// The range comes from the client, only build the seqs which can exist.
+			conversationMaxSeq, err := m.MsgDatabase.GetMaxSeq(ctx, seq.ConversationID)
+			if err != nil {
+				return nil, err
+			}
 			var seqs []int64
-			for i := seq.Begin; i <= seq.End; i++ {
+			for i := max(seq.Begin, 1); i <= min(seq.End, conversationMaxSeq); i++ {
 				seqs = append(seqs, i)
 			}
 			minSeq, maxSeq, notificationMsgs, err := m.MsgDatabase.GetMsgBySeqs(ctx, req.UserID, seq.ConversationID, seqs)
 			if err != nil {
 				log.ZWarn(ctx, "GetMsgBySeqs error", err, "conversationID", seq.ConversationID, "seq", seq)
-
+				if !isUnreadable(err) {
+					return nil, err
+				}
 				continue
 			}
 			var isEnd bool
