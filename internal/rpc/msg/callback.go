@@ -150,7 +150,9 @@ func (m *msgServer) webhookBeforeMsgModify(ctx context.Context, before *config.B
 		if resp.Content != nil {
 			msg.MsgData.Content = []byte(*resp.Content)
 		}
-		datautil.NotNilReplace(msg.MsgData.OfflinePushInfo, resp.OfflinePushInfo)
+		if resp.OfflinePushInfo != nil {
+			msg.MsgData.OfflinePushInfo = resp.OfflinePushInfo
+		}
 		datautil.NotNilReplace(&msg.MsgData.RecvID, resp.RecvID)
 		datautil.NotNilReplace(&msg.MsgData.GroupID, resp.GroupID)
 		datautil.NotNilReplace(&msg.MsgData.ClientMsgID, resp.ClientMsgID)
