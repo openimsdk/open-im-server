@@ -28,10 +28,11 @@ type websocketMessage struct {
 
 func NewWebSocketClientConn(conn *websocket.Conn, readLimit int64, readTimeout time.Duration, pingInterval time.Duration) ClientConn {
 	c := &websocketClientConn{
-		readTimeout: readTimeout,
-		conn:        conn,
-		writer:      make(chan *websocketMessage, 256),
-		done:        make(chan struct{}),
+		readTimeout:  readTimeout,
+		writeTimeout: writeWait,
+		conn:         conn,
+		writer:       make(chan *websocketMessage, 256),
+		done:         make(chan struct{}),
 	}
 	if readLimit > 0 {
 		c.conn.SetReadLimit(readLimit)
@@ -47,11 +48,12 @@ func NewWebSocketClientConn(conn *websocket.Conn, readLimit int64, readTimeout t
 }
 
 type websocketClientConn struct {
-	readTimeout time.Duration
-	conn        *websocket.Conn
-	writer      chan *websocketMessage
-	done        chan struct{}
-	err         atomic.Pointer[error]
+	readTimeout  time.Duration
+	writeTimeout time.Duration
+	conn         *websocket.Conn
+	writer       chan *websocketMessage
+	done         chan struct{}
+	err          atomic.Pointer[error]
 }
 
 func (c *websocketClientConn) ReadMessage() ([]byte, error) {
@@ -96,20 +98,15 @@ func (c *websocketClientConn) loopSend() {
 	defer func() {
 		_ = c.conn.Close()
 	}()
-	var err error
 	for {
 		select {
 		case <-c.done:
+			// Flush what is already queued. All of it shares one deadline, so that closing takes a bounded time.
+			deadline := time.Now().Add(c.writeTimeout)
 			for {
 				select {
 				case msg := <-c.writer:
-					switch msg.MessageType {
-					case websocket.TextMessage, websocket.BinaryMessage:
-						err = c.conn.WriteMessage(msg.MessageType, msg.Data)
-					default:
-						err = c.conn.WriteControl(msg.MessageType, msg.Data, time.Time{})
-					}
-					if err != nil {
+					if err := c.send(msg, deadline); err != nil {
 						_ = c.closeBy(err)
 						return
 					}
@@ -118,17 +115,25 @@ func (c *websocketClientConn) loopSend() {
 				}
 			}
 		case msg := <-c.writer:
-			switch msg.MessageType {
-			case websocket.TextMessage, websocket.BinaryMessage:
-				err = c.conn.WriteMessage(msg.MessageType, msg.Data)
-			default:
-				err = c.conn.WriteControl(msg.MessageType, msg.Data, time.Time{})
-			}
-			if err != nil {
+			if err := c.send(msg, time.Now().Add(c.writeTimeout)); err != nil {
 				_ = c.closeBy(err)
 				return
 			}
 		}
+	}
+}
+
+// send writes one message. Without a deadline, a peer that keeps the connection open but does not read would block this
+// goroutine, and with it the closing of the connection, for as long as it likes.
+func (c *websocketClientConn) send(msg *websocketMessage, deadline time.Time) error {
+	switch msg.MessageType {
+	case websocket.TextMessage, websocket.BinaryMessage:
+		if err := c.conn.SetWriteDeadline(deadline); err != nil {
+			return err
+		}
+		return c.conn.WriteMessage(msg.MessageType, msg.Data)
+	default:
+		return c.conn.WriteControl(msg.MessageType, msg.Data, deadline)
 	}
 }
 
