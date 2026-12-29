@@ -68,9 +68,15 @@ func (s *userServer) webhookBeforeUpdateUserInfoEx(ctx context.Context, before *
 			return err
 		}
 
-		datautil.NotNilReplace(req.UserInfo.FaceURL, resp.FaceURL)
-		datautil.NotNilReplace(req.UserInfo.Ex, resp.Ex)
-		datautil.NotNilReplace(req.UserInfo.Nickname, resp.Nickname)
+		if resp.FaceURL != nil {
+			req.UserInfo.FaceURL = resp.FaceURL
+		}
+		if resp.Ex != nil {
+			req.UserInfo.Ex = resp.Ex
+		}
+		if resp.Nickname != nil {
+			req.UserInfo.Nickname = resp.Nickname
+		}
 		return nil
 	})
 }

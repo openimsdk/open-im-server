@@ -128,16 +128,21 @@ func (g *groupServer) webhookBeforeMembersJoinGroup(ctx context.Context, before 
 		}
 
 		for _, memberCallbackResp := range resp.MemberCallbackList {
-			if _, ok := groupMembersMap[(*memberCallbackResp.UserID)]; ok {
-				if memberCallbackResp.MuteEndTime != nil {
-					groupMembersMap[(*memberCallbackResp.UserID)].MuteEndTime = time.UnixMilli(*memberCallbackResp.MuteEndTime)
-				}
-
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].FaceURL, memberCallbackResp.FaceURL)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].Ex, memberCallbackResp.Ex)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].Nickname, memberCallbackResp.Nickname)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].RoleLevel, memberCallbackResp.RoleLevel)
+			if memberCallbackResp == nil || memberCallbackResp.UserID == nil {
+				continue
 			}
+			member, ok := groupMembersMap[*memberCallbackResp.UserID]
+			if !ok {
+				continue
+			}
+			if memberCallbackResp.MuteEndTime != nil {
+				member.MuteEndTime = time.UnixMilli(*memberCallbackResp.MuteEndTime)
+			}
+
+			datautil.NotNilReplace(&member.FaceURL, memberCallbackResp.FaceURL)
+			datautil.NotNilReplace(&member.Ex, memberCallbackResp.Ex)
+			datautil.NotNilReplace(&member.Nickname, memberCallbackResp.Nickname)
+			datautil.NotNilReplace(&member.RoleLevel, memberCallbackResp.RoleLevel)
 		}
 
 		return nil
@@ -341,10 +346,18 @@ func (g *groupServer) webhookBeforeSetGroupInfo(ctx context.Context, before *con
 		if resp.ApplyMemberFriend != nil {
 			req.GroupInfoForSet.ApplyMemberFriend = wrapperspb.Int32(*resp.ApplyMemberFriend)
 		}
-		datautil.NotNilReplace(&req.GroupInfoForSet.GroupID, &resp.GroupID)
-		datautil.NotNilReplace(&req.GroupInfoForSet.GroupName, &resp.GroupName)
-		datautil.NotNilReplace(&req.GroupInfoForSet.FaceURL, &resp.FaceURL)
-		datautil.NotNilReplace(&req.GroupInfoForSet.Introduction, &resp.Introduction)
+		if resp.GroupID != "" {
+			req.GroupInfoForSet.GroupID = resp.GroupID
+		}
+		if resp.GroupName != "" {
+			req.GroupInfoForSet.GroupName = resp.GroupName
+		}
+		if resp.FaceURL != "" {
+			req.GroupInfoForSet.FaceURL = resp.FaceURL
+		}
+		if resp.Introduction != "" {
+			req.GroupInfoForSet.Introduction = resp.Introduction
+		}
 		return nil
 	})
 }
@@ -405,14 +418,30 @@ func (g *groupServer) webhookBeforeSetGroupInfoEx(ctx context.Context, before *c
 			return err
 		}
 
-		datautil.NotNilReplace(&req.GroupID, &resp.GroupID)
-		datautil.NotNilReplace(&req.GroupName, &resp.GroupName)
-		datautil.NotNilReplace(&req.FaceURL, &resp.FaceURL)
-		datautil.NotNilReplace(&req.Introduction, &resp.Introduction)
-		datautil.NotNilReplace(&req.Ex, &resp.Ex)
-		datautil.NotNilReplace(&req.NeedVerification, &resp.NeedVerification)
-		datautil.NotNilReplace(&req.LookMemberInfo, &resp.LookMemberInfo)
-		datautil.NotNilReplace(&req.ApplyMemberFriend, &resp.ApplyMemberFriend)
+		if resp.GroupID != "" {
+			req.GroupID = resp.GroupID
+		}
+		if resp.GroupName != nil {
+			req.GroupName = resp.GroupName
+		}
+		if resp.FaceURL != nil {
+			req.FaceURL = resp.FaceURL
+		}
+		if resp.Introduction != nil {
+			req.Introduction = resp.Introduction
+		}
+		if resp.Ex != nil {
+			req.Ex = resp.Ex
+		}
+		if resp.NeedVerification != nil {
+			req.NeedVerification = resp.NeedVerification
+		}
+		if resp.LookMemberInfo != nil {
+			req.LookMemberInfo = resp.LookMemberInfo
+		}
+		if resp.ApplyMemberFriend != nil {
+			req.ApplyMemberFriend = resp.ApplyMemberFriend
+		}
 
 		return nil
 	})
