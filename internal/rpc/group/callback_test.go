@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	pbgroup "github.com/openimsdk/protocol/group"
 	"github.com/openimsdk/protocol/sdkws"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/openimsdk/open-im-server/v3/pkg/common/config"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/model"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/webhook"
 )
 
@@ -61,4 +63,20 @@ func TestWebhookBeforeSetGroupInfoExFields(t *testing.T) {
 		GroupID: "g", Ex: wrapperspb.String("extra"), NeedVerification: wrapperspb.Int32(0),
 		LookMemberInfo: wrapperspb.Int32(1), ApplyMemberFriend: wrapperspb.Int32(0),
 	}, req)
+}
+
+func TestWebhookBeforeMembersJoinGroup(t *testing.T) {
+	const response = `{"memberCallbackList":[null,{}, {"userID":"unknown","ex":"bad"}, {"userID":"u","nickname":"new","muteEndTime":1234}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, response)
+	}))
+	defer server.Close()
+	g := &groupServer{webhookClient: webhook.NewWebhookClient(server.URL)}
+	member := &model.GroupMember{UserID: "u", Ex: "keep"}
+	if err := g.webhookBeforeMembersJoinGroup(context.Background(), &config.BeforeConfig{Enable: true, Timeout: 5}, []*model.GroupMember{member}, "g", ""); err != nil {
+		t.Fatal(err)
+	}
+	if member.Nickname != "new" || member.Ex != "keep" || !member.MuteEndTime.Equal(time.UnixMilli(1234)) {
+		t.Fatalf("unexpected member: %+v", member)
+	}
 }
