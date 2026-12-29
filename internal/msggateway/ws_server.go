@@ -360,8 +360,7 @@ func (ws *WsServer) multiTerminalLoginChecker(clientOK bool, oldClients []*Clien
 			if c.token == newClient.token {
 				log.ZDebug(newClient.ctx, "token is same, not kick",
 					"userID", newClient.UserID,
-					"platformID", newClient.PlatformID,
-					"token", newClient.token)
+					"platformID", newClient.PlatformID)
 				continue
 			}
 
@@ -533,7 +532,7 @@ func (ws *WsServer) wsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	log.ZDebug(connContext, "new conn", "token", connContext.GetToken())
+	log.ZDebug(connContext, "new conn")
 
 	var pingInterval time.Duration
 	if connContext.GetPlatformID() == constant.WebPlatformID {

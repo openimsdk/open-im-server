@@ -34,6 +34,7 @@ import (
 	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/controller"
 	"github.com/openimsdk/open-im-server/v3/pkg/msgprocessor"
 	"github.com/openimsdk/open-im-server/v3/pkg/tools/batcher"
+	"github.com/openimsdk/open-im-server/v3/pkg/util/logredact"
 	"github.com/openimsdk/protocol/constant"
 	pbconv "github.com/openimsdk/protocol/conversation"
 	"github.com/openimsdk/protocol/sdkws"
@@ -152,12 +153,12 @@ func (och *OnlineHistoryRedisConsumerHandler) doSetReadSeq(ctx context.Context, 
 		}
 		var elem sdkws.NotificationElem
 		if err := json.Unmarshal(msg.message.Content, &elem); err != nil {
-			log.ZWarn(ctx, "Unmarshal NotificationElem error", err, "msg", msg)
+			log.ZWarn(ctx, "Unmarshal NotificationElem error", err, "msg", logredact.Value(msg))
 			continue
 		}
 		var tips sdkws.MarkAsReadTips
 		if err := json.Unmarshal([]byte(elem.Detail), &tips); err != nil {
-			log.ZWarn(ctx, "Unmarshal MarkAsReadTips error", err, "msg", msg)
+			log.ZWarn(ctx, "Unmarshal MarkAsReadTips error", err, "msg", logredact.Value(msg))
 			continue
 		}
 		if len(tips.ConversationID) == 0 || tips.HasReadSeq < 0 {
@@ -196,12 +197,12 @@ func (och *OnlineHistoryRedisConsumerHandler) parseConsumerMessages(ctx context.
 		msgFromMQ := &sdkws.MsgData{}
 		err := proto.Unmarshal(consumerMessages[i].Value, msgFromMQ)
 		if err != nil {
-			log.ZWarn(ctx, "msg_transfer Unmarshal msg err", err, string(consumerMessages[i].Value))
+			log.ZWarn(ctx, "msg_transfer Unmarshal msg err", err, "len", len(consumerMessages[i].Value))
 			continue
 		}
 		ctxMsg.ctx = consumerMessages[i].Ctx
 		ctxMsg.message = msgFromMQ
-		log.ZDebug(ctx, "message parse finish", "message", msgFromMQ, "key", consumerMessages[i].Key)
+		log.ZDebug(ctx, "message parse finish", "message", logredact.Value(msgFromMQ), "key", consumerMessages[i].Key)
 		ctxMessages = append(ctxMessages, ctxMsg)
 	}
 	return ctxMessages
@@ -254,7 +255,7 @@ func (och *OnlineHistoryRedisConsumerHandler) categorizeMessageLists(totalMsgs [
 func (och *OnlineHistoryRedisConsumerHandler) handleMsg(ctx context.Context, key, conversationID string, storageList, notStorageList []*ContextMsg) {
 	log.ZInfo(ctx, "handle storage msg")
 	for _, storageMsg := range storageList {
-		log.ZDebug(ctx, "handle storage msg", "msg", storageMsg.message.String())
+		log.ZDebug(ctx, "handle storage msg", "msg", logredact.Value(storageMsg.message))
 	}
 
 	och.toPushTopic(ctx, key, conversationID, notStorageList)
@@ -266,7 +267,7 @@ func (och *OnlineHistoryRedisConsumerHandler) handleMsg(ctx context.Context, key
 		msg := storageMessageList[0]
 		lastSeq, isNewConversation, userSeqMap, err := och.msgTransferDatabase.BatchInsertChat2Cache(ctx, conversationID, storageMessageList)
 		if err != nil && !errors.Is(errs.Unwrap(err), redis.Nil) {
-			log.ZWarn(ctx, "batch data insert to redis err", err, "storageMsgList", storageMessageList)
+			log.ZWarn(ctx, "batch data insert to redis err", err, "storageMsgList", logredact.Value(storageMessageList))
 			return
 		}
 		log.ZInfo(ctx, "BatchInsertChat2Cache end")
@@ -319,7 +320,7 @@ func (och *OnlineHistoryRedisConsumerHandler) handleMsg(ctx context.Context, key
 		err = och.msgTransferDatabase.MsgToMongoMQ(ctx, key, conversationID, storageMessageList, lastSeq)
 		if err != nil {
 			log.ZError(ctx, "Msg To MongoDB MQ error", err, "conversationID",
-				conversationID, "storageList", storageMessageList, "lastSeq", lastSeq)
+				conversationID, "storageList", logredact.Value(storageMessageList), "lastSeq", lastSeq)
 		}
 		log.ZInfo(ctx, "MsgToMongoMQ end")
 
@@ -339,14 +340,14 @@ func (och *OnlineHistoryRedisConsumerHandler) handleNotification(ctx context.Con
 		lastSeq, _, _, err := och.msgTransferDatabase.BatchInsertChat2Cache(ctx, conversationID, storageMessageList)
 		if err != nil {
 			log.ZError(ctx, "notification batch insert to redis error", err, "conversationID", conversationID,
-				"storageList", storageMessageList)
+				"storageList", logredact.Value(storageMessageList))
 			return
 		}
 		log.ZDebug(ctx, "success to next topic", "conversationID", conversationID)
 		err = och.msgTransferDatabase.MsgToMongoMQ(ctx, key, conversationID, storageMessageList, lastSeq)
 		if err != nil {
 			log.ZError(ctx, "Msg To MongoDB MQ error", err, "conversationID",
-				conversationID, "storageList", storageMessageList, "lastSeq", lastSeq)
+				conversationID, "storageList", logredact.Value(storageMessageList), "lastSeq", lastSeq)
 		}
 		och.toPushTopic(ctx, key, conversationID, storageList)
 	}
@@ -375,9 +376,9 @@ func (och *OnlineHistoryRedisConsumerHandler) Close() {
 
 func (och *OnlineHistoryRedisConsumerHandler) toPushTopic(ctx context.Context, key, conversationID string, msgs []*ContextMsg) {
 	for _, v := range msgs {
-		log.ZDebug(ctx, "push msg to topic", "msg", v.message.String())
+		log.ZDebug(ctx, "push msg to topic", "msg", logredact.Value(v.message))
 		if err := och.msgTransferDatabase.MsgToPushMQ(v.ctx, key, conversationID, v.message); err != nil {
-			log.ZError(ctx, "msg to push topic error", err, "msg", v.message.String())
+			log.ZError(ctx, "msg to push topic error", err, "msg", logredact.Value(v.message))
 		}
 	}
 }
@@ -399,7 +400,7 @@ func withAggregationCtx(ctx context.Context, values []*ContextMsg) context.Conte
 func (och *OnlineHistoryRedisConsumerHandler) HandlerRedisMessage(msg mq.Message) error { // a instance in the consumer group
 	err := och.redisMessageBatches.Put(msg.Context(), &ConsumerMessage{Ctx: msg.Context(), Key: msg.Key(), Value: msg.Value(), Raw: msg})
 	if err != nil {
-		log.ZWarn(msg.Context(), "put msg to  error", err, "key", msg.Key(), "value", msg.Value())
+		log.ZWarn(msg.Context(), "put msg to  error", err, "key", msg.Key(), "len", len(msg.Value()))
 	}
 	return nil
 }

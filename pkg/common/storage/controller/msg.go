@@ -35,6 +35,7 @@ import (
 
 	"github.com/openimsdk/open-im-server/v3/pkg/common/convert"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/cache"
+	"github.com/openimsdk/open-im-server/v3/pkg/util/logredact"
 	"github.com/openimsdk/protocol/constant"
 	pbmsg "github.com/openimsdk/protocol/msg"
 	"github.com/openimsdk/protocol/sdkws"
@@ -780,7 +781,7 @@ func (db *commonMsgDatabase) handlerDeleteAndRevoked(ctx context.Context, userID
 		}
 		data, err := jsonutil.JsonMarshal(&revokeContent)
 		if err != nil {
-			log.ZWarn(ctx, "handlerDeleteAndRevoked JsonMarshal MessageRevokedContent", err, "msg", msg)
+			log.ZWarn(ctx, "handlerDeleteAndRevoked JsonMarshal MessageRevokedContent", err, "msg", logredact.Value(msg))
 			continue
 		}
 		elem := sdkws.NotificationElem{
@@ -788,7 +789,7 @@ func (db *commonMsgDatabase) handlerDeleteAndRevoked(ctx context.Context, userID
 		}
 		content, err := jsonutil.JsonMarshal(&elem)
 		if err != nil {
-			log.ZWarn(ctx, "handlerDeleteAndRevoked JsonMarshal NotificationElem", err, "msg", msg)
+			log.ZWarn(ctx, "handlerDeleteAndRevoked JsonMarshal NotificationElem", err, "msg", logredact.Value(msg))
 			continue
 		}
 		msg.Msg.Content = string(content)

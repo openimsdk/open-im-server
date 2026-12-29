@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/openimsdk/open-im-server/v3/pkg/rpcli"
+	"github.com/openimsdk/open-im-server/v3/pkg/util/logredact"
 	"sync"
 
 	"github.com/go-playground/validator/v10"
@@ -52,7 +53,9 @@ type Req struct {
 func (r *Req) String() string {
 	var tReq Req
 	tReq.ReqIdentifier = r.ReqIdentifier
-	tReq.Token = r.Token
+	if r.Token != "" {
+		tReq.Token = logredact.Mask // the result is logged
+	}
 	tReq.SendID = r.SendID
 	tReq.OperationID = r.OperationID
 	tReq.MsgIncr = r.MsgIncr

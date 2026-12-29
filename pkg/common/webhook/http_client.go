@@ -23,6 +23,7 @@ import (
 	"github.com/openimsdk/open-im-server/v3/pkg/callbackstruct"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/config"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/servererrs"
+	"github.com/openimsdk/open-im-server/v3/pkg/util/logredact"
 	"github.com/openimsdk/protocol/constant"
 	"github.com/openimsdk/tools/log"
 	"github.com/openimsdk/tools/mcontext"
@@ -79,7 +80,7 @@ func (c *Client) AsyncPostWithQuery(ctx context.Context, command string, req cal
 func (c *Client) post(ctx context.Context, command string, input interface{}, output callbackstruct.CallbackResp, timeout int) error {
 	ctx = mcontext.WithMustInfoCtx([]string{mcontext.GetOperationID(ctx), mcontext.GetOpUserID(ctx), mcontext.GetOpUserPlatform(ctx), mcontext.GetConnID(ctx)})
 	fullURL := c.url + "/" + command
-	log.ZInfo(ctx, "webhook", "url", fullURL, "input", input, "config", timeout)
+	log.ZInfo(ctx, "webhook", "url", fullURL, "input", logredact.Value(input), "config", timeout)
 	operationID, _ := ctx.Value(constant.OperationID).(string)
 	b, err := c.client.Post(ctx, fullURL, map[string]string{constant.OperationID: operationID}, input, timeout)
 	if err != nil {
@@ -91,7 +92,7 @@ func (c *Client) post(ctx context.Context, command string, input interface{}, ou
 	if err := output.Parse(); err != nil {
 		return err
 	}
-	log.ZInfo(ctx, "webhook success", "url", fullURL, "input", input, "response", string(b))
+	log.ZInfo(ctx, "webhook success", "url", fullURL, "input", logredact.Value(input), "response", logredact.Value(b))
 	return nil
 }
 
@@ -115,7 +116,7 @@ func (c *Client) postWithQuery(ctx context.Context, command string, input interf
 	parsedURL.RawQuery = query.Encode()
 
 	fullURL = parsedURL.String()
-	log.ZInfo(ctx, "webhook", "url", fullURL, "input", input, "config", timeout)
+	log.ZInfo(ctx, "webhook", "url", fullURL, "input", logredact.Value(input), "config", timeout)
 
 	b, err := c.client.Post(ctx, fullURL, map[string]string{constant.OperationID: operationID}, input, timeout)
 	if err != nil {
@@ -129,6 +130,6 @@ func (c *Client) postWithQuery(ctx context.Context, command string, input interf
 		return err
 	}
 
-	log.ZInfo(ctx, "webhook success", "url", fullURL, "input", input, "response", string(b))
+	log.ZInfo(ctx, "webhook success", "url", fullURL, "input", logredact.Value(input), "response", logredact.Value(b))
 	return nil
 }
