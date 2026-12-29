@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+	"slices"
+	"time"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
@@ -143,12 +145,16 @@ func (a *authDatabase) checkToken(ctx context.Context, tokens map[int]map[string
 		unkickTerminal = ""
 	)
 
+	issuedAt := make(map[string]time.Time)
 	for plfID, tks := range tokens {
 		for k, v := range tks {
-			_, err := tokenverify.GetClaimFromToken(k, authverify.Secret(a.accessSecret))
+			claims, err := tokenverify.GetClaimFromToken(k, authverify.Secret(a.accessSecret))
 			if err != nil || v != constant.NormalToken {
 				deleteToken[plfID] = append(deleteToken[plfID], k)
 			} else {
+				if claims.IssuedAt != nil {
+					issuedAt[k] = claims.IssuedAt.Time
+				}
 				if plfID != constant.AdminPlatformID {
 					loginTokenMap[plfID] = append(loginTokenMap[plfID], k)
 				} else {
@@ -156,6 +162,11 @@ func (a *authDatabase) checkToken(ctx context.Context, tokens map[int]map[string
 				}
 			}
 		}
+	}
+
+	// The tokens come from a map. The policies below kick from the front and keep the last token, so put the oldest first.
+	for _, ts := range loginTokenMap {
+		slices.SortFunc(ts, func(a, b string) int { return issuedAt[a].Compare(issuedAt[b]) })
 	}
 
 	switch a.multiLogin.Policy {
