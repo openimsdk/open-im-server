@@ -113,8 +113,8 @@ func (u *UserApi) GetUsersOnlineStatus(c *gin.Context) {
 				flag = true
 				res.UserID = v1
 				res.Status = constant.Online
+				// The user can be connected to more than one gateway.
 				res.DetailPlatformStatus = append(res.DetailPlatformStatus, v2.DetailPlatformStatus...)
-				break
 			}
 		}
 		if !flag {
