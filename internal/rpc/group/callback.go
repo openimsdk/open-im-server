@@ -128,16 +128,21 @@ func (g *groupServer) webhookBeforeMembersJoinGroup(ctx context.Context, before 
 		}
 
 		for _, memberCallbackResp := range resp.MemberCallbackList {
-			if _, ok := groupMembersMap[(*memberCallbackResp.UserID)]; ok {
-				if memberCallbackResp.MuteEndTime != nil {
-					groupMembersMap[(*memberCallbackResp.UserID)].MuteEndTime = time.UnixMilli(*memberCallbackResp.MuteEndTime)
-				}
-
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].FaceURL, memberCallbackResp.FaceURL)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].Ex, memberCallbackResp.Ex)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].Nickname, memberCallbackResp.Nickname)
-				datautil.NotNilReplace(&groupMembersMap[(*memberCallbackResp.UserID)].RoleLevel, memberCallbackResp.RoleLevel)
+			if memberCallbackResp == nil || memberCallbackResp.UserID == nil {
+				continue
 			}
+			member, ok := groupMembersMap[*memberCallbackResp.UserID]
+			if !ok {
+				continue
+			}
+			if memberCallbackResp.MuteEndTime != nil {
+				member.MuteEndTime = time.UnixMilli(*memberCallbackResp.MuteEndTime)
+			}
+
+			datautil.NotNilReplace(&member.FaceURL, memberCallbackResp.FaceURL)
+			datautil.NotNilReplace(&member.Ex, memberCallbackResp.Ex)
+			datautil.NotNilReplace(&member.Nickname, memberCallbackResp.Nickname)
+			datautil.NotNilReplace(&member.RoleLevel, memberCallbackResp.RoleLevel)
 		}
 
 		return nil

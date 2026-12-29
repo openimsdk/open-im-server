@@ -163,7 +163,9 @@ func (m *msgServer) webhookBeforeMsgModify(ctx context.Context, before *config.B
 				return errs.ErrArgs.WrapMsg("webhook msg modify content is not json", "content", string(msg.MsgData.Content))
 			}
 		}
-		datautil.NotNilReplace(msg.MsgData.OfflinePushInfo, resp.OfflinePushInfo)
+		if resp.OfflinePushInfo != nil {
+			msg.MsgData.OfflinePushInfo = resp.OfflinePushInfo
+		}
 		datautil.NotNilReplace(&msg.MsgData.RecvID, resp.RecvID)
 		datautil.NotNilReplace(&msg.MsgData.GroupID, resp.GroupID)
 		datautil.NotNilReplace(&msg.MsgData.ClientMsgID, resp.ClientMsgID)
