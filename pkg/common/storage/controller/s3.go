@@ -128,7 +128,10 @@ func (s *s3Database) GetKeyCount(ctx context.Context, engine string, key string)
 }
 
 func (s *s3Database) DeleteSpecifiedData(ctx context.Context, engine string, name []string) error {
-	return s.db.Delete(ctx, engine, name)
+	if err := s.db.Delete(ctx, engine, name); err != nil {
+		return err
+	}
+	return s.cache.DelObjectName(engine, name...).ChainExecDel(ctx)
 }
 
 func (s *s3Database) DelS3Key(ctx context.Context, engine string, keys ...string) error {
