@@ -74,6 +74,7 @@ type Client struct {
 	longConnServer LongConnServer
 	closed         atomic.Bool
 	closedErr      error
+	registered     bool // only used by the event loop of WsServer
 	token          string
 	hbCtx          context.Context
 	hbCancel       context.CancelFunc
@@ -261,6 +262,10 @@ func (c *Client) replyMessage(ctx context.Context, binaryReq *Req, err error, re
 }
 
 func (c *Client) PushMessage(ctx context.Context, msgData *sdkws.MsgData) error {
+	if c.closed.Load() {
+		// Reporting success here would suppress the offline push.
+		return ErrConnClosed
+	}
 	var msg sdkws.PushMessages
 	conversationID := msgprocessor.GetConversationIDByMsg(msgData)
 	m := map[string]*sdkws.PullMsgs{conversationID: {Msgs: []*sdkws.MsgData{msgData}}}

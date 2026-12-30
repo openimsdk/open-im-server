@@ -9,7 +9,7 @@ import (
 type UserMap interface {
 	GetAll(userID string) ([]*Client, bool)
 	Get(userID string, platformID int) ([]*Client, bool, bool)
-	Set(userID string, v *Client)
+	Set(userID string, v *Client) (isNewUser bool)
 	DeleteClients(userID string, clients []*Client) (isDeleteUser bool)
 	UserState() <-chan UserState
 	GetAllUserStatus(deadline time.Time, nowtime time.Time) []UserState
@@ -116,7 +116,7 @@ func (u *userMap) Get(userID string, platformID int) ([]*Client, bool, bool) {
 	return clients, true, len(clients) > 0
 }
 
-func (u *userMap) Set(userID string, client *Client) {
+func (u *userMap) Set(userID string, client *Client) (isNewUser bool) {
 	u.lock.Lock()
 	defer u.lock.Unlock()
 	result, ok := u.data[userID]
@@ -129,6 +129,7 @@ func (u *userMap) Set(userID string, client *Client) {
 		u.data[userID] = result
 	}
 	u.push(client.UserID, result, nil)
+	return !ok
 }
 
 func (u *userMap) DeleteClients(userID string, clients []*Client) (isDeleteUser bool) {
