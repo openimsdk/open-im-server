@@ -529,6 +529,7 @@ func (ws *WsServer) wsHandler(w http.ResponseWriter, r *http.Request) {
 	if connContext.ShouldSendResp() {
 		if err := conn.WriteMessage(websocket.TextMessage, wsSuccessResponse); err != nil {
 			log.ZWarn(connContext, "WriteMessage first response", err)
+			_ = conn.Close()
 			return
 		}
 	}
