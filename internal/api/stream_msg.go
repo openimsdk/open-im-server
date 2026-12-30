@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -179,35 +178,36 @@ func NewUTF8Reader(r io.Reader) io.Reader {
 	}
 }
 
+// UTF8Reader returns only complete characters: a character that does not fit into the buffer of the caller is kept for
+// the next Read.
 type UTF8Reader struct {
 	r   *bufio.Reader
 	buf bytes.Buffer
+	err error
 }
 
 func (r *UTF8Reader) Read(b []byte) (int, error) {
 	for {
-		n, err := r.r.Read(b)
-		if err != nil {
-			return 0, err
-		}
-		r.buf.Write(b[:n])
 		data := r.buf.Bytes()
-		minIndex := min(len(b), len(data))
-		if minIndex == 0 {
-			continue
-		}
-		for i := minIndex; i > 0; i-- {
+		for i := min(len(b), len(data)); i > 0; i-- {
 			if utf8.Valid(data[:i]) {
-				n, err := r.buf.Read(b[:i])
-				if err != nil {
-					return 0, err
-				}
-				if n != i {
-					return 0, fmt.Errorf("invalid UTF-8 encoding")
-				}
-				return n, nil
+				return r.buf.Read(b[:i])
 			}
 		}
+		if min(len(b), len(data)) >= utf8.UTFMax {
+			// More bytes cannot turn this into a character.
+			return 0, errs.New("invalid UTF-8 encoding").Wrap()
+		}
+		if r.err != nil {
+			// Everything readable has been returned.
+			if r.err == io.EOF && len(data) > 0 {
+				return 0, errs.New("invalid UTF-8 encoding").Wrap()
+			}
+			return 0, r.err
+		}
+		var n int
+		n, r.err = r.r.Read(b)
+		r.buf.Write(b[:n])
 	}
 }
 
