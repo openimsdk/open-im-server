@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -30,7 +31,6 @@ import (
 	"github.com/openimsdk/tools/log"
 	"github.com/openimsdk/tools/mcontext"
 	"github.com/openimsdk/tools/utils/httputil"
-	"github.com/openimsdk/tools/utils/splitter"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -49,6 +49,9 @@ const (
 	tokenExpireCode = 10001
 	tokenExpireTime = 60 * 60 * 23
 	taskIDTTL       = 1000 * 60 * 60 * 24
+
+	// Max number of users in one batch push.
+	maxBatchSize = 999
 )
 
 type Client struct {
@@ -83,43 +86,54 @@ func (g *Client) Push(ctx context.Context, userIDs []string, title, content stri
 	}
 	pushReq := newPushReq(g.pushConf, title, content)
 	pushReq.setPushChannel(title, content)
-	if len(userIDs) > 1 {
-		maxNum := 999
-		if len(userIDs) > maxNum {
-			s := splitter.NewSplitter(maxNum, userIDs)
-			wg := sync.WaitGroup{}
-			wg.Add(len(s.GetSplitResult()))
-			for i, v := range s.GetSplitResult() {
-				go func(index int, userIDs []string) {
-					defer wg.Done()
-					for i := 0; i < len(userIDs); i += maxNum {
-						end := i + maxNum
-						if end > len(userIDs) {
-							end = len(userIDs)
-						}
-						if err = g.batchPush(ctx, token, userIDs[i:end], pushReq); err != nil {
-							log.ZError(ctx, "batchPush failed", err, "index", index, "token", token, "req", pushReq)
-						}
-					}
-					if err = g.batchPush(ctx, token, userIDs, pushReq); err != nil {
-						log.ZError(ctx, "batchPush failed", err, "index", index, "token", token, "req", pushReq)
-					}
-				}(i, v.Item)
-			}
-			wg.Wait()
-		} else {
-			err = g.batchPush(ctx, token, userIDs, pushReq)
-		}
-	} else if len(userIDs) == 1 {
-		err = g.singlePush(ctx, token, userIDs[0], pushReq)
-	} else {
+	if len(userIDs) == 0 {
 		return ErrUserIDEmpty
 	}
-	switch err {
-	case ErrTokenExpire:
-		token, err = g.getTokenAndSave2Redis(ctx)
+	batches := slices.Collect(slices.Chunk(userIDs, maxBatchSize))
+	expired, err := g.pushBatches(ctx, token, batches, pushReq)
+	if len(expired) == 0 {
+		return err
 	}
-	return err
+	// Nothing was sent to the expired batches: renew the token once and send them again.
+	token, authErr := g.getTokenAndSave2Redis(ctx)
+	if authErr != nil {
+		return errors.Join(err, authErr)
+	}
+	expired, retryErr := g.pushBatches(ctx, token, expired, pushReq)
+	if len(expired) > 0 {
+		retryErr = errors.Join(retryErr, ErrTokenExpire)
+	}
+	return errors.Join(err, retryErr)
+}
+
+// pushBatches sends every batch once. It returns the batches that were rejected because the token has expired, and the
+// other errors.
+func (g *Client) pushBatches(ctx context.Context, token string, batches [][]string, pushReq PushReq) (expired [][]string, err error) {
+	batchErrs := make([]error, len(batches))
+	var wg sync.WaitGroup
+	for i, userIDs := range batches {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if len(batches) == 1 && len(userIDs) == 1 {
+				batchErrs[i] = g.singlePush(ctx, token, userIDs[0], pushReq)
+			} else {
+				batchErrs[i] = g.batchPush(ctx, token, userIDs, pushReq)
+			}
+		}()
+	}
+	wg.Wait()
+	for i, batchErr := range batchErrs {
+		switch {
+		case batchErr == nil:
+		case errors.Is(batchErr, ErrTokenExpire):
+			expired = append(expired, batches[i])
+		default:
+			log.ZError(ctx, "getui push failed", batchErr, "index", i, "userNum", len(batches[i]))
+			err = errors.Join(err, batchErr)
+		}
+	}
+	return expired, err
 }
 
 func (g *Client) Auth(ctx context.Context, timeStamp int64) (token string, expireTime int64, err error) {
