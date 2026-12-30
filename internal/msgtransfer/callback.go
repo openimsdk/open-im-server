@@ -89,11 +89,11 @@ func filterAfterMsg(msg *sdkws.MsgData, after *config.AfterConfig) bool {
 
 func filterMsg(msg *sdkws.MsgData, attentionIds []string, deniedTypes []int32) bool {
 	// According to the attentionIds configuration, only some users are sent
-	if len(attentionIds) != 0 && msg.ContentType == constant.SingleChatType && !datautil.Contain(msg.RecvID, attentionIds...) {
+	if len(attentionIds) != 0 && msg.SessionType == constant.SingleChatType && !datautil.Contain(msg.RecvID, attentionIds...) {
 		return false
 	}
 
-	if len(attentionIds) != 0 && msg.ContentType == constant.ReadGroupChatType && !datautil.Contain(msg.GroupID, attentionIds...) {
+	if len(attentionIds) != 0 && msg.SessionType == constant.ReadGroupChatType && !datautil.Contain(msg.GroupID, attentionIds...) {
 		return false
 	}
 
