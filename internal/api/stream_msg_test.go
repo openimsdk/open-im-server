@@ -31,12 +31,12 @@ func readUTF8(t *testing.T, r io.Reader) (string, error) {
 func TestUTF8Reader_ReturnsTheWholeBody(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty":                       "",
-		"short":                       "你好",
+		"short":                       "\u4f60\u597d",
 		"ascii":                       strings.Repeat("a", 1000),
-		"character across the buffer": strings.Repeat("中", 256),
-		"several buffers":             strings.Repeat("中", 5000),
-		"four byte characters":        "a" + strings.Repeat("😀", 700),
-		"mixed":                       "你好" + strings.Repeat("a", 251) + "完",
+		"character across the buffer": strings.Repeat("\u4e2d", 256),
+		"several buffers":             strings.Repeat("\u4e2d", 5000),
+		"four byte characters":        "a" + strings.Repeat("\U0001f600", 700),
+		"mixed":                       "\u4f60\u597d" + strings.Repeat("a", 251) + "\u5b8c",
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, r := range []io.Reader{
@@ -54,17 +54,17 @@ func TestUTF8Reader_ReturnsTheWholeBody(t *testing.T) {
 
 func TestUTF8Reader_Errors(t *testing.T) {
 	broken := errors.New("connection reset")
-	got, err := readUTF8(t, io.MultiReader(strings.NewReader("你好"), iotest.ErrReader(broken)))
+	got, err := readUTF8(t, io.MultiReader(strings.NewReader("\u4f60\u597d"), iotest.ErrReader(broken)))
 	assert.ErrorIs(t, err, broken)
-	assert.Equal(t, "你好", got)
+	assert.Equal(t, "\u4f60\u597d", got)
 
-	got, err = readUTF8(t, strings.NewReader("你好"+"中"[:2]))
+	got, err = readUTF8(t, strings.NewReader("\u4f60\u597d"+"\u4e2d"[:2]))
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, io.EOF, "a truncated character is not a normal end")
-	assert.Equal(t, "你好", got)
+	assert.Equal(t, "\u4f60\u597d", got)
 
-	got, err = readUTF8(t, io.MultiReader(strings.NewReader("你好\xff"), strings.NewReader(strings.Repeat("a", 5000))))
+	got, err = readUTF8(t, io.MultiReader(strings.NewReader("\u4f60\u597d\xff"), strings.NewReader(strings.Repeat("a", 5000))))
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, io.EOF)
-	assert.Equal(t, "你好", got)
+	assert.Equal(t, "\u4f60\u597d", got)
 }
