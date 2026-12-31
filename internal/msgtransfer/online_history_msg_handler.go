@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/openimsdk/tools/mq"
 
@@ -32,6 +33,7 @@ import (
 
 	"github.com/openimsdk/open-im-server/v3/pkg/common/prommetrics"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/controller"
+	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/model"
 	"github.com/openimsdk/open-im-server/v3/pkg/msgprocessor"
 	"github.com/openimsdk/open-im-server/v3/pkg/tools/batcher"
 	"github.com/openimsdk/protocol/constant"
@@ -51,6 +53,9 @@ const (
 	interval          = 100 * time.Millisecond
 	hasReadChanBuffer = 1000
 )
+
+// maxInsertCount is the most messages BatchInsertChat2Cache accepts at once, a batch can hold up to size messages.
+var maxInsertCount = int((*model.MsgDocModel)(nil).GetSingleGocMsgNum())
 
 type ContextMsg struct {
 	message *sdkws.MsgData
@@ -116,8 +121,19 @@ func NewOnlineHistoryRedisConsumerHandler(ctx context.Context, client discovery.
 	b.Do = och.do
 	och.redisMessageBatches = b
 
+	// A batch mixes messages of several partitions, and marking a message only acknowledges its own partition.
+	// HookFunc and OnComplete run one after the other in the scheduler goroutine, so pending needs no lock.
+	var pending map[string][]*ConsumerMessage
+	och.redisMessageBatches.HookFunc = func(_ string, messages map[string][]*ConsumerMessage, _ int, _ *ConsumerMessage) {
+		pending = messages
+	}
 	och.redisMessageBatches.OnComplete = func(lastMessage *ConsumerMessage, totalCount int) {
-		lastMessage.Raw.Mark()
+		for _, messages := range pending {
+			for _, message := range messages {
+				message.Raw.Mark()
+			}
+		}
+		pending = nil
 		lastMessage.Raw.Commit()
 	}
 
@@ -126,19 +142,44 @@ func NewOnlineHistoryRedisConsumerHandler(ctx context.Context, client discovery.
 func (och *OnlineHistoryRedisConsumerHandler) do(ctx context.Context, channelID int, val *batcher.Msg[ConsumerMessage]) {
 	ctx = mcontext.WithTriggerIDContext(ctx, val.TriggerID())
 	ctxMessages := och.parseConsumerMessages(ctx, val.Val())
+	if len(ctxMessages) == 0 {
+		log.ZWarn(ctx, "no message of the batch can be decoded", nil, "key", val.Key(), "count", len(val.Val()))
+		return
+	}
 	ctx = withAggregationCtx(ctx, ctxMessages)
 	log.ZInfo(ctx, "msg arrived channel", "channel id", channelID, "msgList length", len(ctxMessages), "key", val.Key())
 	och.doSetReadSeq(ctx, ctxMessages)
 
-	storageMsgList, notStorageMsgList, storageNotificationList, notStorageNotificationList :=
-		och.categorizeMessageLists(ctxMessages)
-	log.ZDebug(ctx, "number of categorized messages", "storageMsgList", len(storageMsgList), "notStorageMsgList",
-		len(notStorageMsgList), "storageNotificationList", len(storageNotificationList), "notStorageNotificationList", len(notStorageNotificationList))
+	// Single chats and system notifications between the same two users share one queue key,
+	// but they belong to different conversations.
+	for _, messages := range groupByConversation(ctxMessages) {
+		storageMsgList, notStorageMsgList, storageNotificationList, notStorageNotificationList :=
+			och.categorizeMessageLists(messages)
+		log.ZDebug(ctx, "number of categorized messages", "storageMsgList", len(storageMsgList), "notStorageMsgList",
+			len(notStorageMsgList), "storageNotificationList", len(storageNotificationList), "notStorageNotificationList", len(notStorageNotificationList))
 
-	conversationIDMsg := msgprocessor.GetChatConversationIDByMsg(ctxMessages[0].message)
-	conversationIDNotification := msgprocessor.GetNotificationConversationIDByMsg(ctxMessages[0].message)
-	och.handleMsg(ctx, val.Key(), conversationIDMsg, storageMsgList, notStorageMsgList)
-	och.handleNotification(ctx, val.Key(), conversationIDNotification, storageNotificationList, notStorageNotificationList)
+		conversationIDMsg := msgprocessor.GetChatConversationIDByMsg(messages[0].message)
+		conversationIDNotification := msgprocessor.GetNotificationConversationIDByMsg(messages[0].message)
+		och.handleMsg(ctx, val.Key(), conversationIDMsg, storageMsgList, notStorageMsgList)
+		och.handleNotification(ctx, val.Key(), conversationIDNotification, storageNotificationList, notStorageNotificationList)
+	}
+}
+
+// groupByConversation splits the messages by chat conversation and keeps their order.
+func groupByConversation(messages []*ContextMsg) [][]*ContextMsg {
+	var groups [][]*ContextMsg
+	index := make(map[string]int)
+	for _, msg := range messages {
+		conversationID := msgprocessor.GetChatConversationIDByMsg(msg.message)
+		i, ok := index[conversationID]
+		if !ok {
+			i = len(groups)
+			index[conversationID] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], msg)
+	}
+	return groups
 }
 
 func (och *OnlineHistoryRedisConsumerHandler) doSetReadSeq(ctx context.Context, msgs []*ContextMsg) {
@@ -258,6 +299,13 @@ func (och *OnlineHistoryRedisConsumerHandler) handleMsg(ctx context.Context, key
 	}
 
 	och.toPushTopic(ctx, key, conversationID, notStorageList)
+	for part := range slices.Chunk(storageList, maxInsertCount) {
+		och.storeMsg(ctx, key, conversationID, part)
+	}
+}
+
+// storeMsg stores at most maxInsertCount messages and pushes them afterwards.
+func (och *OnlineHistoryRedisConsumerHandler) storeMsg(ctx context.Context, key, conversationID string, storageList []*ContextMsg) {
 	var storageMessageList []*sdkws.MsgData
 	for _, msg := range storageList {
 		storageMessageList = append(storageMessageList, msg.message)
@@ -331,6 +379,13 @@ func (och *OnlineHistoryRedisConsumerHandler) handleMsg(ctx context.Context, key
 func (och *OnlineHistoryRedisConsumerHandler) handleNotification(ctx context.Context, key, conversationID string,
 	storageList, notStorageList []*ContextMsg) {
 	och.toPushTopic(ctx, key, conversationID, notStorageList)
+	for part := range slices.Chunk(storageList, maxInsertCount) {
+		och.storeNotification(ctx, key, conversationID, part)
+	}
+}
+
+// storeNotification stores at most maxInsertCount notifications and pushes them afterwards.
+func (och *OnlineHistoryRedisConsumerHandler) storeNotification(ctx context.Context, key, conversationID string, storageList []*ContextMsg) {
 	var storageMessageList []*sdkws.MsgData
 	for _, msg := range storageList {
 		storageMessageList = append(storageMessageList, msg.message)
