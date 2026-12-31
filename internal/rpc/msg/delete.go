@@ -16,13 +16,13 @@ package msg
 
 import (
 	"context"
+	"time"
 
 	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
 	"github.com/openimsdk/protocol/constant"
 	"github.com/openimsdk/protocol/msg"
 	"github.com/openimsdk/protocol/sdkws"
 	"github.com/openimsdk/tools/log"
-	"github.com/openimsdk/tools/utils/timeutil"
 )
 
 func (m *msgServer) getMinSeqs(maxSeqs map[string]int64) map[string]int64 {
@@ -107,7 +107,8 @@ func (m *msgServer) DeleteMsgPhysical(ctx context.Context, req *msg.DeleteMsgPhy
 	if err := authverify.CheckAdmin(ctx); err != nil {
 		return nil, err
 	}
-	remainTime := timeutil.GetCurrentTimestampBySecond() - req.Timestamp
+	// req.Timestamp is an age in seconds, DestructMsgs compares it with send times in milliseconds.
+	remainTime := time.Now().Add(-time.Duration(req.Timestamp) * time.Second).UnixMilli()
 	if _, err := m.DestructMsgs(ctx, &msg.DestructMsgsReq{Timestamp: remainTime, Limit: 9999}); err != nil {
 		return nil, err
 	}

@@ -111,7 +111,8 @@ func (m *msgServer) setConversationAtInfo(nctx context.Context, msg *sdkws.MsgDa
 		}
 	}()
 
-	ctx := mcontext.NewCtx("@@@" + mcontext.GetOperationID(nctx))
+	// The conversations belong to the mentioned members, the sender has no access to them.
+	ctx := authverify.WithTempAdmin(mcontext.NewCtx("@@@" + mcontext.GetOperationID(nctx)))
 
 	var atUserID []string
 

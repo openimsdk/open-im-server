@@ -284,9 +284,9 @@ end
 local max_seq = curr_seq + size
 if max_seq > last_seq then
 	local lockValue = math.random(0, 999999999)
+	-- CURR and TIME stay as they are until setSeq. The batch reads do not wait for the lock, and the end of the
+	-- segment would look like a max seq whose messages do not exist yet.
 	redis.call("HSET", key, "LOCK", lockValue)
-	redis.call("HSET", key, "CURR", last_seq)
-	redis.call("HSET", key, "TIME", mallocTime)
 	redis.call("EXPIRE", key, lockSecond)
 	table.insert(result, 3)
 	table.insert(result, curr_seq)
