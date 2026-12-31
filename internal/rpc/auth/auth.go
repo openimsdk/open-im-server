@@ -171,7 +171,8 @@ func (s *authServer) GetExistingToken(ctx context.Context, req *pbauth.GetExisti
 func (s *authServer) parseToken(ctx context.Context, tokensString string) (claims *tokenverify.Claims, err error) {
 	claims, err = tokenverify.GetClaimFromToken(tokensString, authverify.Secret(s.config.Share.Secret))
 	if err != nil {
-		return nil, err
+		// The message added by GetClaimFromToken contains the token, and errors are logged.
+		return nil, errs.Wrap(errs.Unwrap(err))
 	}
 
 	m, err := s.AuthLocalCache.GetExistingToken(ctx, claims.UserID, claims.PlatformID)
@@ -251,8 +252,7 @@ func (s *authServer) forceKickOff(ctx context.Context, userID string, platformID
 	}
 	for k := range m {
 		m[k] = constant.KickedToken
-		log.ZDebug(ctx, "set token map is ", "token map", m, "userID",
-			userID, "token", k)
+		log.ZDebug(ctx, "kick token", "userID", userID, "platformID", platformID)
 
 		err = s.authDatabase.SetTokenMapByUidPid(ctx, userID, int(platformID), m)
 		if err != nil {
@@ -271,15 +271,14 @@ func (s *authServer) InvalidateToken(ctx context.Context, req *pbauth.Invalidate
 		return nil, errs.New("token map is empty").Wrap()
 	}
 	log.ZDebug(ctx, "get token from redis", "userID", req.UserID, "platformID",
-		req.PlatformID, "tokenMap", m)
+		req.PlatformID, "tokenNum", len(m))
 
 	for k := range m {
 		if k != req.GetPreservedToken() {
 			m[k] = constant.KickedToken
 		}
 	}
-	log.ZDebug(ctx, "set token map is ", "token map", m, "userID",
-		req.UserID, "token", req.GetPreservedToken())
+	log.ZDebug(ctx, "invalidate tokens", "userID", req.UserID, "platformID", req.PlatformID)
 	err = s.authDatabase.SetTokenMapByUidPid(ctx, req.UserID, int(req.PlatformID), m)
 	if err != nil {
 		return nil, err

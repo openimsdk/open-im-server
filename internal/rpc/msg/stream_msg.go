@@ -24,7 +24,7 @@ const (
 func (m *msgServer) createStreamMsgHandler(ctx context.Context, msgData *sdkws.MsgData) error {
 	var elem apistruct.StreamMsgElem
 	if err := json.Unmarshal(msgData.Content, &elem); err != nil {
-		return errs.ErrArgs.WrapMsg("stream msg content is invalid", "content", string(msgData.Content))
+		return errs.ErrArgs.WrapMsg("stream msg content is invalid", "contentLen", len(msgData.Content))
 	}
 	conversationID := msgprocessor.GetConversationIDByMsg(msgData)
 	if _, err := m.StreamMsgDatabase.GetStreamMsg(ctx, conversationID, msgData.ClientMsgID); err != nil {
@@ -113,15 +113,15 @@ func (m *msgServer) modifyStreamMessage(ctx context.Context, conversationID stri
 	}
 
 	if err := modifyMessage(); err != nil {
-		log.ZError(ctx, "sync modifyStreamMessage", err, "conversationID", conversationID, "content", string(content))
+		log.ZError(ctx, "sync modifyStreamMessage", err, "conversationID", conversationID, "contentLen", len(content))
 		ctx = context.WithoutCancel(ctx)
 		go func() {
 			for i := 1; i <= 10; i++ {
 				if err := modifyMessage(); err == nil {
-					log.ZDebug(ctx, "async modifyStreamMessage success", "conversationID", conversationID, "content", string(content), "count", i)
+					log.ZDebug(ctx, "async modifyStreamMessage success", "conversationID", conversationID, "contentLen", len(content), "count", i)
 					return
 				} else {
-					log.ZError(ctx, "modifyStreamMessage", err, "conversationID", conversationID, "content", string(content), "count", i)
+					log.ZError(ctx, "modifyStreamMessage", err, "conversationID", conversationID, "contentLen", len(content), "count", i)
 					time.Sleep(time.Second * time.Duration(i))
 				}
 			}
@@ -176,7 +176,7 @@ func (m *msgServer) GetStreamMsg(ctx context.Context, req *msg.GetStreamMsgReq) 
 	var elem apistruct.StreamMsgElem
 	if len(msgData.Content) > 0 {
 		if err := json.Unmarshal(msgData.Content, &elem); err != nil {
-			log.ZError(ctx, "stream msg unmarshal", err, "content", string(msgData.Content), "conversationID", req.ConversationID, "seq", req.Seq)
+			log.ZError(ctx, "stream msg unmarshal", err, "contentLen", len(msgData.Content), "conversationID", req.ConversationID, "seq", req.Seq)
 		}
 	}
 	resp := &msg.GetStreamMsgResp{

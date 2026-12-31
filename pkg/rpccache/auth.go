@@ -9,6 +9,7 @@ import (
 	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/cache/cachekey"
 	"github.com/openimsdk/open-im-server/v3/pkg/localcache"
 	"github.com/openimsdk/open-im-server/v3/pkg/rpcli"
+	"github.com/openimsdk/open-im-server/v3/pkg/util/logredact"
 	"github.com/openimsdk/protocol/auth"
 	"github.com/openimsdk/tools/log"
 	"github.com/redis/go-redis/v9"
@@ -56,7 +57,7 @@ func (a *AuthLocalCache) getExistingToken(ctx context.Context, userID string, pl
 		if err != nil {
 			log.ZError(ctx, "AuthLocalCache GetExistingToken error", err, "cost", time.Since(start), "userID", userID, "platformID", platformID)
 		} else {
-			log.ZDebug(ctx, "AuthLocalCache GetExistingToken resp", "cost", time.Since(start), "userID", userID, "platformID", platformID, "val", val)
+			log.ZDebug(ctx, "AuthLocalCache GetExistingToken resp", "cost", time.Since(start), "userID", userID, "platformID", platformID, "val", logredact.Value(val))
 		}
 	}()
 

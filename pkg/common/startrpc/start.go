@@ -65,9 +65,9 @@ func Start[T any](ctx context.Context, disc *conf.Discovery, circuitBreakerConfi
 	options = append(options,
 		grpcsrv.GrpcServerMetadataContext(),
 		grpcsrv.GrpcServerErrorConvert(),
-		grpcsrv.GrpcServerLogger(),
+		grpcServerLogger(),
 		grpcsrv.GrpcServerRequestValidate(),
-		grpcsrv.GrpcServerPanicCapture(),
+		grpcServerPanicCapture(),
 	)
 	if shareConfig != nil && len(shareConfig.IMAdminUser.UserIDs) > 0 {
 		options = append(options, grpcServerIMAdminUserID(shareConfig.IMAdminUser.UserIDs))
@@ -150,7 +150,7 @@ func Start[T any](ctx context.Context, disc *conf.Discovery, circuitBreakerConfi
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(fmt.Sprintf(`{"LoadBalancingPolicy": "%s"}`, "round_robin")),
 
-		grpccli.GrpcClientLogger(),
+		grpcClientLogger(),
 		grpccli.GrpcClientContext(),
 		grpccli.GrpcClientErrorConvert(),
 	)
