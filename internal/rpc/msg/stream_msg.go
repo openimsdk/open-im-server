@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/openimsdk/open-im-server/v3/pkg/apistruct"
+	"github.com/openimsdk/open-im-server/v3/pkg/authverify"
 	"github.com/openimsdk/open-im-server/v3/pkg/common/storage/cache"
 	"github.com/openimsdk/open-im-server/v3/pkg/msgprocessor"
 	"github.com/openimsdk/protocol/constant"
@@ -48,6 +49,13 @@ func (m *msgServer) createStreamMsgHandler(ctx context.Context, msgData *sdkws.M
 }
 
 func (m *msgServer) AppendStreamMsg(ctx context.Context, req *msg.AppendStreamMsgReq) (*msg.AppendStreamMsgResp, error) {
+	streamMsg, err := m.StreamMsgDatabase.GetStreamMsg(ctx, req.ConversationID, req.ClientMsgID)
+	if err != nil {
+		return nil, err
+	}
+	if err := authverify.CheckAccess(ctx, streamMsg.SendUserID); err != nil {
+		return nil, err
+	}
 	end, err := m.StreamMsgDatabase.GetStreamMsgEnd(ctx, req.ConversationID, req.ClientMsgID)
 	if err != nil {
 		return nil, err
