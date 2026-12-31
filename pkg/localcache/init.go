@@ -47,7 +47,7 @@ func InitLocalCache(localCache *config.LocalCache) {
 			},
 			{
 				Local: localCache.Conversation,
-				Keys:  []string{cachekey.ConversationKey, cachekey.ConversationIDsKey, cachekey.ConversationNotReceiveMessageUserIDsKey},
+				Keys:  []string{cachekey.ConversationKey, cachekey.ConversationIDsKey, cachekey.ConversationNotReceiveMessageUserIDsKey, cachekey.PinnedConversationIDsKey},
 			},
 		}
 		subscribe = make(map[string][]string)

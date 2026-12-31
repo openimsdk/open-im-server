@@ -1302,6 +1302,9 @@ func (g *groupServer) TransferGroupOwner(ctx context.Context, req *pbgroup.Trans
 			return nil, errs.ErrNoPermission.WrapMsg("no permission transfer group owner")
 		}
 	}
+	if oldOwner.RoleLevel != constant.GroupOwner {
+		return nil, errs.ErrArgs.WrapMsg("OldOwnerUserID is not the group owner")
+	}
 
 	if newOwner.MuteEndTime.After(time.Now()) {
 		if _, err := g.CancelMuteGroupMember(ctx, &pbgroup.CancelMuteGroupMemberReq{
@@ -1575,8 +1578,23 @@ func (g *groupServer) CancelMuteGroupMember(ctx context.Context, req *pbgroup.Ca
 	return &pbgroup.CancelMuteGroupMemberResp{}, nil
 }
 
+// checkNotDismissed has to be called before the status of a group is written, any other status revives the group.
+func (g *groupServer) checkNotDismissed(ctx context.Context, groupID string) error {
+	group, err := g.db.TakeGroup(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	if group.Status == constant.GroupStatusDismissed {
+		return servererrs.ErrDismissedAlready.Wrap()
+	}
+	return nil
+}
+
 func (g *groupServer) MuteGroup(ctx context.Context, req *pbgroup.MuteGroupReq) (*pbgroup.MuteGroupResp, error) {
 	if err := g.CheckGroupAdmin(ctx, req.GroupID); err != nil {
+		return nil, err
+	}
+	if err := g.checkNotDismissed(ctx, req.GroupID); err != nil {
 		return nil, err
 	}
 	if err := g.db.UpdateGroup(ctx, req.GroupID, UpdateGroupStatusMap(constant.GroupStatusMuted)); err != nil {
@@ -1588,6 +1606,9 @@ func (g *groupServer) MuteGroup(ctx context.Context, req *pbgroup.MuteGroupReq) 
 
 func (g *groupServer) CancelMuteGroup(ctx context.Context, req *pbgroup.CancelMuteGroupReq) (*pbgroup.CancelMuteGroupResp, error) {
 	if err := g.CheckGroupAdmin(ctx, req.GroupID); err != nil {
+		return nil, err
+	}
+	if err := g.checkNotDismissed(ctx, req.GroupID); err != nil {
 		return nil, err
 	}
 	if err := g.db.UpdateGroup(ctx, req.GroupID, UpdateGroupStatusMap(constant.GroupOk)); err != nil {
@@ -1906,7 +1927,7 @@ func (g *groupServer) GetGroupUsersReqApplicationList(ctx context.Context, req *
 			}
 
 			var userInfo *sdkws.UserInfo
-			if user, ok := userMap[e.UserID]; !ok {
+			if user, ok := userMap[e.UserID]; ok {
 				userInfo = user
 			}
 
@@ -1923,13 +1944,20 @@ func (g *groupServer) GetSpecifiedUserGroupRequestInfo(ctx context.Context, req 
 		return nil, err
 	}
 
+	var ownerUserID string // a group can be without an owner
+	if len(owners) > 0 {
+		ownerUserID = owners[0].UserID
+	}
+
 	if req.UserID != opUserID {
 		adminIDs, err := g.db.GetGroupRoleLevelMemberIDs(ctx, req.GroupID, constant.GroupAdmin)
 		if err != nil {
 			return nil, err
 		}
 
-		adminIDs = append(adminIDs, owners[0].UserID)
+		if ownerUserID != "" {
+			adminIDs = append(adminIDs, ownerUserID)
+		}
 		adminIDs = append(adminIDs, g.adminUserIDs...)
 
 		if !datautil.Contain(opUserID, adminIDs...) {
@@ -1966,7 +1994,7 @@ func (g *groupServer) GetSpecifiedUserGroupRequestInfo(ctx context.Context, req 
 	}
 
 	for _, request := range requests {
-		resp.GroupRequests = append(resp.GroupRequests, convert.Db2PbGroupRequest(request, userInfos[0], convert.Db2PbGroupInfo(groups[0], owners[0].UserID, groupMemberNum[groups[0].GroupID])))
+		resp.GroupRequests = append(resp.GroupRequests, convert.Db2PbGroupRequest(request, userInfos[0], convert.Db2PbGroupInfo(groups[0], ownerUserID, groupMemberNum[groups[0].GroupID])))
 	}
 
 	resp.Total = uint32(len(requests))

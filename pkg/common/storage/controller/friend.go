@@ -368,7 +368,12 @@ func (f *friendDatabase) UpdateFriends(ctx context.Context, ownerUserID string, 
 		if err := f.friend.UpdateFriends(ctx, ownerUserID, friendUserIDs, val); err != nil {
 			return err
 		}
-		return f.cache.DelFriends(ownerUserID, friendUserIDs).DelMaxFriendVersion(ownerUserID).ChainExecDel(ctx)
+		cache := f.cache.DelFriends(ownerUserID, friendUserIDs).DelMaxFriendVersion(ownerUserID)
+		if _, ok := val["is_pinned"]; ok {
+			// The cached friend IDs are sorted with pinned friends first.
+			cache = cache.DelFriendIDs(ownerUserID)
+		}
+		return cache.ChainExecDel(ctx)
 	})
 }
 

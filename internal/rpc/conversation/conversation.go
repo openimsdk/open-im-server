@@ -753,6 +753,10 @@ func (c *conversationServer) ClearUserConversationMsg(ctx context.Context, req *
 			continue
 		}
 		seq++
+		if seq <= conversation.MinSeq {
+			// More is hidden already, writing a smaller min seq would show it again.
+			seq = -1
+		}
 		if err := c.setConversationMinSeqAndLatestMsgDestructTime(ctx, conversation.ConversationID, conversation.OwnerUserID, seq, latestMsgDestructTime); err != nil {
 			return nil, err
 		}

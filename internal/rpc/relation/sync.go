@@ -15,7 +15,8 @@ import (
 )
 
 func (s *friendServer) NotificationUserInfoUpdate(ctx context.Context, req *relation.NotificationUserInfoUpdateReq) (*relation.NotificationUserInfoUpdateResp, error) {
-	userIDs, err := s.db.FindFriendUserIDs(ctx, req.UserID)
+	// The users who have req.UserID as friend, friendships can be one-sided.
+	userIDs, err := s.db.FindFriendUserID(ctx, req.UserID)
 	if err != nil {
 		return nil, err
 	}
