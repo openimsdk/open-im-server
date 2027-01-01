@@ -19,6 +19,7 @@ import (
 	pbpush "github.com/openimsdk/protocol/push"
 	"github.com/openimsdk/protocol/sdkws"
 	"github.com/openimsdk/tools/discovery"
+	"github.com/openimsdk/tools/errs"
 	"github.com/openimsdk/tools/log"
 	"github.com/openimsdk/tools/mcontext"
 	"github.com/openimsdk/tools/utils/datautil"
@@ -202,6 +203,21 @@ func (c *ConsumerHandler) GetConnsAndOnlinePush(ctx context.Context, msg *sdkws.
 	}
 
 	log.ZDebug(ctx, "GetConnsAndOnlinePush online cache", "sendID", msg.SendID, "recvID", msg.RecvID, "groupID", msg.GroupID, "sessionType", msg.SessionType, "clientMsgID", msg.ClientMsgID, "serverMsgID", msg.ServerMsgID, "offlineUserIDs", offlineUserIDs, "onlineUserIDs", onlineUserIDs)
+	// A newly registered connection can be missing from the batched presence
+	// update. Check the recipient and optional sender in one gateway pass
+	// so a cached sender does not receive the same message twice.
+	if msg.GetSessionType() == constant.SingleChatType && len(offlineUserIDs) > 0 {
+		results, pushErr := c.onlinePusher.GetConnsAndOnlinePush(ctx, msg, pushToUserIDs)
+		if pushErr == nil {
+			return results, nil
+		}
+		if len(onlineUserIDs) > 0 {
+			return nil, errs.WrapMsg(pushErr, "push direct chat to gateways")
+		}
+		// Discovery failed for a previously all-offline batch. Preserve the
+		// original offline notification path below.
+		log.ZWarn(ctx, "gateway lookup failed for offline direct chat targets", pushErr)
+	}
 	var result []*msggateway.SingleMsgToUserResults
 	if len(onlineUserIDs) > 0 {
 		var err error
